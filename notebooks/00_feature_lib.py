@@ -36,6 +36,25 @@ def rmsle(y_true, y_pred):
     return float(np.sqrt(np.mean((np.log1p(y_pred[mask]) - np.log1p(y_true[mask])) ** 2)))
 
 
+def forecast_metrics(y_true, y_pred):  # new helper
+    """RMSLE (primary), MAE, RMSE, WAPE and bias % over rows with known actuals.
+    WAPE = sum|error| / sum(actual); bias % = (sum(pred) - sum(actual)) / sum(actual). Null when actuals sum to 0."""
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.clip(np.asarray(y_pred, dtype=float), 0, None)
+    m = ~np.isnan(y_true)
+    y, p = y_true[m], y_pred[m]
+    if len(y) == 0:
+        return {"rows": 0, "rmsle": None, "mae": None, "rmse": None, "wape": None, "bias_pct": None}
+    err = p - y
+    tot = y.sum()
+    return {"rows": int(len(y)),
+            "rmsle": float(np.sqrt(np.mean((np.log1p(p) - np.log1p(y)) ** 2))),
+            "mae": float(np.mean(np.abs(err))),
+            "rmse": float(np.sqrt(np.mean(err ** 2))),
+            "wape": float(np.abs(err).sum() / tot) if tot > 0 else None,
+            "bias_pct": float(100 * err.sum() / tot) if tot > 0 else None}
+
+
 def to_date(df):
     if "date" in df.columns:
         df["date"] = pd.to_datetime(df["date"])
@@ -80,7 +99,9 @@ def holiday_features(holidays, stores, dates):
 
 
 def oil_features(oil, dates):
-    o = oil.set_index("date")["dcoilwtico"].reindex(dates).ffill().bfill().rename("oil").to_frame()
+    # Forward-fill only (weekends/holidays carry the last published price); no back-filling from the future
+    o = (oil.drop_duplicates("date").set_index("date")["dcoilwtico"].sort_index()
+         .reindex(dates).ffill().rename("oil").to_frame())
     o["oil_lag16"] = o["oil"].shift(HORIZON)
     o["oil_ma28_lag16"] = o["oil"].rolling(28, min_periods=1).mean().shift(HORIZON)
     return o.drop(columns="oil").rename_axis("date").reset_index()
@@ -151,11 +172,14 @@ def build_features(grid, stores, oil, holidays, transactions, vocab):
     return df.drop(columns=["city", "state", "type"]).sort_values(KEYS + ["date"]).reset_index(drop=True)
 
 
-def dead_series(grid, cutoff, days=56):
-    """Series with no sales in the `days` before cutoff (forecast as 0)."""
+def dead_series(grid, cutoff, days=56, min_observed=28):  # unknown != zero
+    """Series that are inactive at the cutoff: at least `min_observed` recorded days in the
+    `days` before cutoff, and every one of them zero. Series with missing history are NOT
+    treated as inactive (unknown is not zero)."""
     recent = grid[(grid["date"] > cutoff - pd.Timedelta(days=days)) & (grid["date"] <= cutoff)]
-    s = recent.groupby(KEYS)["sales"].sum()
-    return s[s == 0].reset_index()[KEYS]
+    g = recent.groupby(KEYS)["sales"].agg(observed="count", total=lambda s: s.sum(min_count=1))
+    dead = g[(g["observed"] >= min_observed) & (g["total"] == 0)]
+    return dead.reset_index()[KEYS]
 
 
 def apply_dead_rule(df, preds, grid, cutoff):

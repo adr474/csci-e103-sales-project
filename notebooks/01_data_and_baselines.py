@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 01 — Data Load, Date Splits & Baselines
 # MAGIC **CSCI E-103 Final Project, Group 2 — Data Science track**
@@ -21,12 +25,20 @@
 dbutils.widgets.text("catalog", "final_sales_project_group_2", "Catalog")
 dbutils.widgets.text("schema", "dev_felicia", "Dev schema")
 dbutils.widgets.text("raw_path", "/Volumes/final_sales_project_group_2/dev_felicia/raw", "Folder with Kaggle CSVs")
+dbutils.widgets.text("experiment", "", "MLflow experiment path (blank = /Users/<you>/csci_e103_sales_forecasting)")
 
 CATALOG = dbutils.widgets.get("catalog")
 SCHEMA = dbutils.widgets.get("schema")
 RAW_PATH = dbutils.widgets.get("raw_path").rstrip("/")
 
 spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
+
+# One named experiment shared by notebooks 01 and 02
+import mlflow
+EXPERIMENT = (dbutils.widgets.get("experiment").strip()
+              or f"/Users/{spark.sql('SELECT current_user()').first()[0]}/csci_e103_sales_forecasting")
+mlflow.set_experiment(EXPERIMENT)
+print(f"MLflow experiment: {EXPERIMENT}")
 print(f"Writing to {CATALOG}.{SCHEMA}; reading CSVs from {RAW_PATH}")
 
 # COMMAND ----------
@@ -72,6 +84,8 @@ TEST_START, TEST_END = pd.Timestamp("2017-07-31"), pd.Timestamp("2017-08-15")
 train = spark.table(f"{CATALOG}.{SCHEMA}.raw_train").toPandas()
 train["date"] = pd.to_datetime(train["date"])
 train = train.drop(columns=["id"], errors="ignore")
+dupes = train.duplicated(["store_nbr", "family", "date"]).sum()  # grain check
+assert dupes == 0, f"train has {dupes} duplicate (store_nbr, family, date) rows"
 
 all_dates = pd.date_range(train["date"].min(), train["date"].max(), freq="D")
 series = train[["store_nbr", "family"]].drop_duplicates()

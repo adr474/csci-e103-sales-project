@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 02 — Train, Evaluate & Register the Forecasting Model
 # MAGIC **CSCI E-103 Final Project, Group 2 — Data Science track**
@@ -8,7 +12,7 @@
 # MAGIC **MLflow lifecycle covered here**
 # MAGIC 1. **Track:** parameters, data windows, metrics vs. baselines, feature importance, per-family errors and the category encoding are logged to the run.
 # MAGIC 2. **Register:** the model is registered in Unity Catalog as a new version with a signature and input example.
-# MAGIC 3. **Promote:** champion/challenger. The new version gets the `champion` alias only if it beats the current champion on the test window; otherwise it becomes `challenger`.
+# MAGIC 3. **Promote (validation-gated):** a new version gets the `champion` alias only if (a) it beats the best baseline on the **validation** window and (b) it beats the current champion's validation score. Otherwise it becomes `challenger`. The test window is reported, never used to choose a model.
 # MAGIC 4. **Serve:** notebook `03` loads `models:/<name>@champion` for daily batch scoring, so promoting a version changes production predictions with no code change.
 # MAGIC
 # MAGIC Windows: train ≤ 2017-07-14 · validation 2017-07-15 → 07-30 · test 2017-07-31 → 08-15.
@@ -30,11 +34,14 @@ dbutils.library.restartPython()
 dbutils.widgets.text("catalog", "final_sales_project_group_2", "Catalog")
 dbutils.widgets.text("schema", "dev_felicia", "Dev schema")
 dbutils.widgets.text("model_start", "2015-08-01", "First training date")
+dbutils.widgets.text("experiment", "", "MLflow experiment path (blank = /Users/<you>/csci_e103_sales_forecasting)")
 
 CATALOG = dbutils.widgets.get("catalog")
 SCHEMA = dbutils.widgets.get("schema")
 MODEL_START = pd.Timestamp(dbutils.widgets.get("model_start"))
 MODEL_NAME = f"{CATALOG}.{SCHEMA}.sales_forecaster"
+EXPERIMENT = (dbutils.widgets.get("experiment").strip()  # shared named experiment
+              or f"/Users/{spark.sql('SELECT current_user()').first()[0]}/csci_e103_sales_forecasting")
 
 
 def load(name):
@@ -122,11 +129,15 @@ model = lgb.train(PARAMS, dtr, num_boost_round=3000, valid_sets=[dtr, to_ds(va, 
 best_iter = model.best_iteration
 va_pred = predict(model, va_all, TRAIN_END)
 
-# Refit on train + validation with the chosen rounds, then score the untouched test window
+# Refit on train + validation with the chosen rounds, then score the held-out test window
 final = lgb.train(PARAMS, to_ds(pd.concat([tr, va])), num_boost_round=best_iter)
 te_pred = predict(final, te, VAL_END)
 
-val_rmsle, test_rmsle = rmsle(va_all["sales"], va_pred), rmsle(te["sales"], te_pred)
+# Full metric set for both windows
+val_m, test_m = forecast_metrics(va_all["sales"], va_pred), forecast_metrics(te["sales"], te_pred)
+val_rmsle, test_rmsle = val_m["rmsle"], test_m["rmsle"]
+display(pd.DataFrame([{"window": "validation (model fit through 07-14)", **val_m},
+                      {"window": "test (refit through 07-30)", **test_m}]))
 print(f"Validation RMSLE {val_rmsle:.4f} | Test RMSLE {test_rmsle:.4f} | rounds {best_iter}")
 
 # COMMAND ----------
@@ -135,12 +146,19 @@ bl = load("baseline_forecasts")
 BASELINES = ["seasonal_naive_364", "ma7_flat", "dow_mean_28"]
 rows = []
 for split_name, df_, pred in [("val", va_all, va_pred), ("test", te, te_pred)]:
-    rows.append({"model": "lgbm_global", "split": split_name, "rmsle": rmsle(df_["sales"], pred)})
-    b = bl[bl["split"] == split_name]
-    rows += [{"model": c, "split": split_name, "rmsle": rmsle(b["sales"], b[c])} for c in BASELINES]
-comparison = (pd.DataFrame(rows).pivot(index="model", columns="split", values="rmsle")[["val", "test"]]
-              .sort_values("test").reset_index())
-best_baseline_test = comparison[comparison["model"] != "lgbm_global"]["test"].min()
+    # Score every baseline with the full metric set on exactly the model's rows
+    b = df_[KEYS + ["date", "sales"]].merge(bl[bl["split"] == split_name][KEYS + ["date"] + BASELINES],
+                                            on=KEYS + ["date"], how="left")
+    assert len(b) == len(df_), "baseline rows do not line up with model rows"
+    rows.append({"model": "lgbm_global", "split": split_name, **forecast_metrics(df_["sales"], pred)})
+    rows += [{"model": c, "split": split_name, **forecast_metrics(b["sales"], b[c].fillna(0))} for c in BASELINES]
+metrics_long = pd.DataFrame(rows)  # all metrics, all models, both windows
+display(metrics_long)
+comparison = (metrics_long.pivot(index="model", columns="split", values="rmsle")[["val", "test"]]
+              .sort_values("val").reset_index())
+# Best baseline on validation and test
+baseline_rows = comparison[comparison["model"] != "lgbm_global"]
+best_baseline_val, best_baseline_test = baseline_rows["val"].min(), baseline_rows["test"].min()
 display(comparison)
 
 te_out = te[KEYS + ["date", "sales"]].assign(pred=te_pred)
@@ -164,10 +182,12 @@ display(imp.head(20))
 
 import mlflow
 import mlflow.lightgbm
+import mlflow.pyfunc
 from mlflow.models import infer_signature
 from mlflow.tracking import MlflowClient
 
 mlflow.set_registry_uri("databricks-uc")
+mlflow.set_experiment(EXPERIMENT)
 client = MlflowClient()
 
 with mlflow.start_run(run_name="lgbm_global") as run:
@@ -175,11 +195,16 @@ with mlflow.start_run(run_name="lgbm_global") as run:
     mlflow.log_params({**PARAMS, "best_iteration": best_iter, "model_start": str(MODEL_START.date()),
                        "train_end": str(TRAIN_END.date()), "val_window": f"{VAL_START.date()}..{VAL_END.date()}",
                        "test_window": f"{TEST_START.date()}..{TEST_END.date()}", "horizon": HORIZON,
+                       "refit_end": str(VAL_END.date()), "lightgbm_version": lgb.__version__,
                        "n_features": len(FEATURES), "n_train_rows": len(tr)})
-    mlflow.log_metrics({"val_rmsle": val_rmsle, "test_rmsle": test_rmsle,
+    # Log every metric for both windows plus the validation baseline
+    mlflow.log_metrics({**{f"val_{k}": v for k, v in val_m.items() if v is not None},
+                        **{f"test_{k}": v for k, v in test_m.items() if v is not None},
+                        "best_baseline_val_rmsle": best_baseline_val,
                         "best_baseline_test_rmsle": best_baseline_test,
                         "test_improvement_vs_baseline_pct": 100 * (1 - test_rmsle / best_baseline_test)})
     mlflow.log_table(comparison, "eval/model_vs_baselines.json")
+    mlflow.log_table(metrics_long, "eval/all_metrics_model_and_baselines.json")
     mlflow.log_table(fam, "eval/per_family_test_errors.json")
     mlflow.log_table(imp, "eval/feature_importance.json")
     mlflow.log_dict({"features": FEATURES, "categorical": CATEGORICAL, "vocab": vocab}, "feature_spec.json")
@@ -193,27 +218,53 @@ with mlflow.start_run(run_name="lgbm_global") as run:
     run_id = run.info.run_id
 
 new_version = str(info.registered_model_version)
-client.set_model_version_tag(MODEL_NAME, new_version, "test_rmsle", f"{test_rmsle:.4f}")
-client.set_model_version_tag(MODEL_NAME, new_version, "beats_baseline", str(test_rmsle < best_baseline_test))
+for k, v in {"val_rmsle": f"{val_rmsle:.4f}", "test_rmsle": f"{test_rmsle:.4f}",
+             "beats_baseline_on_val": str(val_rmsle < best_baseline_val),
+             "fit_end": str(VAL_END.date())}.items():  # registered model is the refit through 07-30
+    client.set_model_version_tag(MODEL_NAME, new_version, k, v)
 
-# Champion / challenger promotion
+# Champion / challenger promotion decided on VALIDATION only (the test window is reported only)
 try:
     champ = client.get_model_version_by_alias(MODEL_NAME, "champion")
-    champ_rmsle = client.get_run(champ.run_id).data.metrics.get("test_rmsle", np.inf)
-except Exception:
-    champ, champ_rmsle = None, np.inf
+except Exception as e:
+    msg = str(e).lower()
+    if not any(k in msg for k in ("alias", "not found", "does not exist", "does_not_exist")):
+        raise
+    champ = None
 
-if test_rmsle < champ_rmsle:
+champ_val = np.inf
+if champ is not None:
+    # The score is read from the version's own tag first, so it survives a deleted experiment or run
+    tag = (getattr(champ, "tags", None) or {}).get("val_rmsle")
+    if tag is not None:
+        champ_val = float(tag)
+    else:
+        try:
+            champ_val = client.get_run(champ.run_id).data.metrics.get("val_rmsle", np.inf)
+        except Exception as e:
+            print(f"Champion v{champ.version}: training run unavailable ({type(e).__name__}); "
+                  "its validation score is unknown, so the new version only needs to beat the baseline.")
+
+passes_gate = val_rmsle < best_baseline_val  # must beat the best baseline
+if passes_gate and val_rmsle < champ_val:
     client.set_registered_model_alias(MODEL_NAME, "champion", new_version)
-    decision = f"version {new_version} promoted to @champion (test RMSLE {test_rmsle:.4f} vs {champ_rmsle:.4f})"
+    decision = f"v{new_version} promoted to @champion (val RMSLE {val_rmsle:.4f}; previous {champ_val:.4f}; baseline {best_baseline_val:.4f})"
 else:
     client.set_registered_model_alias(MODEL_NAME, "challenger", new_version)
-    decision = (f"version {new_version} set as @challenger; champion v{champ.version} kept "
-                f"({champ_rmsle:.4f} ≤ {test_rmsle:.4f})")
+    reason = "did not beat the best baseline on validation" if not passes_gate else f"champion v{champ.version} is better on validation ({champ_val:.4f})"
+    decision = f"v{new_version} set as @challenger: {reason}"
 client.update_registered_model(MODEL_NAME, description=(
     "Global LightGBM daily sales forecaster (store x family), 16-day horizon, trained on log1p(sales). "
     "Metric: RMSLE. Scored daily by notebook 03 via the @champion alias."))
 print(decision)
+
+# Reload the exact registered version from Unity Catalog and confirm identical predictions
+reloaded = mlflow.pyfunc.load_model(f"models:/{MODEL_NAME}/{new_version}")
+X_check = te[FEATURES].head(2000)
+reload_ok = bool(np.allclose(np.asarray(reloaded.predict(X_check)).ravel(), final.predict(X_check), atol=1e-6))
+client.set_model_version_tag(MODEL_NAME, new_version, "reload_check", "passed" if reload_ok else "FAILED")
+assert reload_ok, "Registered model does not reproduce in-memory predictions"
+print(f"Reload check passed: v{new_version} from the registry reproduces the in-memory predictions.")
 
 # COMMAND ----------
 
@@ -222,9 +273,12 @@ print(decision)
 
 # COMMAND ----------
 
-forecasts = pd.concat([va_all[KEYS + ["date", "sales"]].assign(pred=va_pred, split="val"),
-                       te_out.assign(split="test")], ignore_index=True)
-forecasts["model_version"] = new_version
+# Validation forecasts come from the model fit through 07-14 (before refit); test forecasts from the
+# registered version (refit through 07-30). Label each with what actually produced it.
+forecasts = pd.concat([
+    va_all[KEYS + ["date", "sales"]].assign(pred=va_pred, split="val", fit_end=str(TRAIN_END.date()),
+                                            model_version=f"pre-refit (run {run_id[:8]})"),
+    te_out.assign(split="test", fit_end=str(VAL_END.date()), model_version=new_version)], ignore_index=True)
 (spark.createDataFrame(forecasts)
     .write.mode("overwrite").option("overwriteSchema", True)
     .saveAsTable(f"{CATALOG}.{SCHEMA}.forecasts_lgbm_eval"))
