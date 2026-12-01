@@ -6,7 +6,7 @@
 # MAGIC %md
 # MAGIC # Daily Sales Pipeline
 # MAGIC
-# MAGIC I load immutable daily CSV deliveries into append-only Delta Bronze. A checkpointed stream upserts Silver and recomputes the affected date and store totals for Gold.
+# MAGIC Load immutable daily CSV deliveries into append-only Delta Bronze. A checkpointed stream upserts Silver and recomputes the affected date and store totals for Gold.
 
 # COMMAND ----------
 
@@ -80,7 +80,7 @@ def validate_delivery(raw, filename):
 # MAGIC %md
 # MAGIC ## Land new deliveries
 # MAGIC
-# MAGIC I accept one `sales_YYYY-MM-DD.csv` per delivery date with the same headers as `train.csv`. I validate each file before landing it. Corrections arrive in a new file with a later delivery date.
+# MAGIC Accept one `sales_YYYY-MM-DD.csv` per delivery date with the same headers as `train.csv`. I validate each file before landing it. Corrections arrive in a new file with a later delivery date.
 
 # COMMAND ----------
 
@@ -93,6 +93,10 @@ spark.sql(f"""
 dbutils.fs.mkdirs(daily_path)
 loaded_dates = {row.delivery_date for row in spark.table(bronze).select("delivery_date").distinct().collect()}
 loaded_files = 0
+loaded_rows = 0
+delivery_log = []
+bronze_before = spark.table(bronze).count()
+silver_before = spark.table(silver).count()
 
 for file in sorted(dbutils.fs.ls(daily_path), key=lambda item: item.name):
     if not file.name.endswith(".csv"):
@@ -103,6 +107,7 @@ for file in sorted(dbutils.fs.ls(daily_path), key=lambda item: item.name):
         raise ValueError(f"Invalid delivery filename {file.name}. Use sales_YYYY-MM-DD.csv.")
     delivery_date = date.fromisoformat(match.group(1)).isoformat()
     if delivery_date in loaded_dates:
+        delivery_log.append((file.name, delivery_date, 0, "Already loaded"))
         continue
 
     raw = (
@@ -123,16 +128,24 @@ for file in sorted(dbutils.fs.ls(daily_path), key=lambda item: item.name):
         WHEN NOT MATCHED THEN INSERT *
     """)
     loaded_files += 1
+    loaded_rows += rows
+    delivery_log.append((file.name, delivery_date, rows, "Landed"))
     print(f"Landed {file.name} with {rows:,} rows.")
 
 print(f"New deliveries: {loaded_files}")
+print(f"New Bronze rows: {loaded_rows:,}")
+if delivery_log:
+    display(spark.createDataFrame(delivery_log, ["file", "delivery_date", "new_rows", "status"]))
+else:
+    print("No CSV deliveries found; historical Silver will still be used to initialize Gold.")
+
 
 # COMMAND ----------
 
 # MAGIC %md
 # MAGIC ## Stream Silver and merge Gold
 # MAGIC
-# MAGIC I seed Gold from historical Silver. The stream then reads new Bronze rows from its checkpoint. I use the latest delivered row for each sales key and recalculate Gold totals only for the affected dates and stores.
+# MAGIC I seed Gold from historical Silver. The stream then reads new Bronze rows from its checkpoint. Use the latest delivered row for each sales key and recalculate Gold totals only for the affected dates and stores.
 # MAGIC
 # MAGIC Select `once` on compute that supports Trigger.Once for the rubric demonstration. Use `available_now` on Serverless to process the backlog and stop.
 
@@ -156,6 +169,7 @@ def merge_batch(batch, batch_id):
         return
 
     session = batch.sparkSession
+    print(f"Processing microbatch {batch_id}")
     latest = Window.partitionBy(*key).orderBy(F.desc("delivery_date"))
     (
         typed_sales(batch)
@@ -204,9 +218,97 @@ query = writer.start()
 query.awaitTermination()
 print(f"Daily run complete. Gold reporting table: {gold}")
 
+
 # COMMAND ----------
 
-# MAGIC %sql
-# MAGIC SELECT date, store_nbr, total_units
-# MAGIC FROM final_sales_project_group_2.dev_oakley.favorita_sales_daily_gold
-# MAGIC WHERE date = DATE '2017-08-16' AND store_nbr = 1;
+# MAGIC %md
+# MAGIC ## Daily run scorecard
+# MAGIC
+# MAGIC I compare row counts before and after the run and show how many new records reached Bronze.
+
+# COMMAND ----------
+
+bronze_after = spark.table(bronze).count()
+silver_after = spark.table(silver).count()
+gold_after = spark.table(gold).count()
+
+display(spark.createDataFrame([
+    ("Daily Bronze rows before", bronze_before),
+    ("Daily Bronze rows after", bronze_after),
+    ("New delivery files", loaded_files),
+    ("New delivery rows", loaded_rows),
+    ("Silver rows before", silver_before),
+    ("Silver rows after", silver_after),
+    ("Net new Silver keys", silver_after - silver_before),
+    ("Gold date-store rows", gold_after),
+], ["metric", "value"]))
+if bronze_after - bronze_before != loaded_rows:
+    raise RuntimeError("Daily Bronze row count does not reconcile to landed deliveries.")
+print("Daily Bronze reconciliation: PASS")
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Delivery history and recent records
+# MAGIC
+# MAGIC Show landed file history and the most recent Bronze records, including their ingestion timestamps.
+
+# COMMAND ----------
+
+display(spark.table(bronze).groupBy("delivery_date", "source_file")
+    .agg(F.count("*").alias("rows"), F.max("ingested_at").alias("ingested_at"))
+    .orderBy(F.desc("delivery_date")))
+display(spark.table(bronze).orderBy(F.desc("delivery_date")).limit(10))
+display(spark.table(silver).orderBy(F.desc("date"), "store_nbr", "family").limit(10))
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Gold reconciliation
+# MAGIC
+# MAGIC Compare Gold against independently aggregated Silver totals for every date and store.
+
+# COMMAND ----------
+
+expected = spark.table(silver).groupBy("date", "store_nbr").agg(
+    F.sum("sales").alias("expected_units"),
+    F.sum("onpromotion").alias("expected_promotions"),
+    F.count("*").alias("expected_families"),
+)
+actual = spark.table(gold)
+differences = expected.join(actual, ["date", "store_nbr"], "full").where(
+    F.col("expected_families").isNull() | F.col("product_families").isNull()
+    | (F.col("expected_families") != F.col("product_families"))
+    | (F.col("expected_promotions") != F.col("products_on_promotion"))
+    | (F.abs(F.col("expected_units") - F.col("total_units")) >
+       F.greatest(F.lit(0.000001), F.abs(F.col("expected_units")) * F.lit(0.000000001)))
+)
+mismatch_count = differences.count()
+duplicate_gold_keys = actual.groupBy("date", "store_nbr").count().where("count > 1").count()
+display(spark.createDataFrame([
+    ("Mismatched date-store totals", mismatch_count),
+    ("Duplicate Gold keys", duplicate_gold_keys),
+], ["check", "issues"]))
+if mismatch_count or duplicate_gold_keys:
+    display(differences.limit(20))
+    raise RuntimeError("Gold reconciliation failed. Inspect the differences above.")
+print("Gold reconciliation: PASS")
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Gold reporting preview
+# MAGIC
+# MAGIC Show recent store totals, the last 30 available sales days and the top stores by total sales units.
+
+# COMMAND ----------
+
+display(actual.orderBy(F.desc("date"), "store_nbr").limit(20))
+recent_days = actual.groupBy("date").agg(F.round(F.sum("total_units"), 2).alias("total_units"),
+    F.sum("products_on_promotion").alias("products_on_promotion"))
+display(recent_days.orderBy(F.desc("date")).limit(30).orderBy("date"))
+display(actual.groupBy("store_nbr").agg(F.round(F.sum("total_units"), 2).alias("total_units"))
+    .orderBy(F.desc("total_units")).limit(10))

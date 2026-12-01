@@ -6,7 +6,7 @@
 # MAGIC %md
 # MAGIC # Favorita Sales Ingestion and Validation
 # MAGIC
-# MAGIC I prepare the historical sales from Kaggle's Store Sales competition. I use `train.csv` to initialize the Bronze, Silver, and rejects tables before starting the daily pipeline.
+# MAGIC Prepared the historical sales from Kaggle's Store Sales competition. I use `train.csv` to initialize the Bronze, Silver, and rejects tables before starting the daily pipeline.
 # MAGIC
 # MAGIC Run all cells using the default widgets to read from `dev_oakley/raw` and write to `final_sales_project_group_2.dev_oakley`.
 
@@ -79,12 +79,27 @@ bronze_count = bronze.count()
 if bronze_count != source_count:
     raise RuntimeError(f"Expected {source_count} Bronze rows, found {bronze_count}.")
 
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Bronze inspection
+# MAGIC
+# MAGIC I preview the raw records and check the source schema before typing them.
+
+# COMMAND ----------
+
+print(f"Loaded {bronze_count:,} raw records from {source_path}")
+bronze.printSchema()
+display(bronze.limit(10))
+
 # COMMAND ----------
 
 # MAGIC %md
 # MAGIC ## Validate and type the sales records
 # MAGIC
-# MAGIC I use date, store, and product family as the unique sales key. I parse the source fields, retain zero and fractional sales, and flag invalid values. When a valid key appears more than once, I flag every row sharing that key so no record is selected arbitrarily.
+# MAGIC I use date, store, and product family as the unique sales key. Parsed the source fields, retain zero and fractional sales, and flag invalid values. When a valid key appears more than once, flag every row sharing that key so no record is selected arbitrarily.
 
 # COMMAND ----------
 
@@ -133,7 +148,7 @@ rejects = classified.where(F.size("rejection_reasons") > 0).select(
 # MAGIC %md
 # MAGIC ## Publish Silver and rejects
 # MAGIC
-# MAGIC I write rejected source rows with their validation reasons, then publish the valid, typed records to Silver. If all rows are rejected, the run stops before replacing Silver.
+# MAGIC Write rejected source rows with their validation reasons, then publish the valid, typed records to Silver. If all rows are rejected, the run stops before replacing Silver.
 
 # COMMAND ----------
 
@@ -149,7 +164,7 @@ refresh_delta(silver, silver_table)
 # MAGIC %md
 # MAGIC ## Reconcile the output
 # MAGIC
-# MAGIC I check that Silver keys are unique and that Silver plus rejected rows account for every Bronze row. For the full Kaggle file, I expect 3,000,888 source rows from January 1, 2013 through August 15, 2017. I use the printed counts, Silver date range, and rejection reasons in my handoff.
+# MAGIC Check that Silver keys are unique and that Silver plus rejected rows account for every Bronze row. For the full Kaggle file, I expect 3,000,888 source rows from January 1, 2013 through August 15, 2017. 
 
 # COMMAND ----------
 
@@ -179,3 +194,77 @@ if rejected_count:
         .orderBy("reason")
         .show(truncate=False)
     )
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Data quality scorecard
+# MAGIC
+# MAGIC Report reconciliation, acceptance rate, rejected records and unique business keys.
+
+# COMMAND ----------
+
+display(spark.createDataFrame([
+    ("Source rows", source_count),
+    ("Bronze rows", bronze_count),
+    ("Accepted rows", summary.row_count),
+    ("Rejected rows", rejected_count),
+    ("Unique Silver keys", summary.distinct_keys),
+    ("Expected full dataset rows", 3000888),
+], ["metric", "value"]))
+print(f"Acceptance rate: {100 * summary.row_count / bronze_count:.2f}%")
+print("Reconciliation: PASS | Unique business keys: PASS")
+print(f"Full Kaggle row count: {'MATCH' if source_count == 3000888 else 'DIFFERENT (check source scope)'}")
+display(spark.table(rejects_table).limit(20))
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Silver preview and sales profile
+# MAGIC
+# MAGIC I inspect the typed data and summarize coverage, sales units and promotions.
+
+# COMMAND ----------
+
+published.printSchema()
+display(published.orderBy("date", "store_nbr", "family").limit(10))
+display(published.agg(
+    F.countDistinct("store_nbr").alias("stores"),
+    F.countDistinct("family").alias("families"),
+    F.countDistinct("date").alias("days"),
+    F.round(F.sum("sales"), 2).alias("total_units"),
+    F.round(F.avg("sales"), 2).alias("average_units"),
+    F.count(F.when(F.col("sales") == 0, 1)).alias("zero_sales_rows"),
+    F.count(F.when(F.col("onpromotion") > 0, 1)).alias("promoted_rows"),
+))
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Monthly sales trend
+# MAGIC
+# MAGIC Summarize monthly sales for a Databricks line chart.
+
+# COMMAND ----------
+
+display(published.groupBy(F.date_trunc("month", "date").cast("date").alias("month"))
+    .agg(F.round(F.sum("sales"), 2).alias("total_units"), F.sum("onpromotion").alias("products_on_promotion"))
+    .orderBy("month"))
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Top product families and stores
+# MAGIC
+# MAGIC Identify the highest-volume product families and stores.
+
+# COMMAND ----------
+
+display(published.groupBy("family").agg(F.round(F.sum("sales"), 2).alias("total_units"))
+    .orderBy(F.desc("total_units")).limit(10))
+display(published.groupBy("store_nbr").agg(F.round(F.sum("sales"), 2).alias("total_units"))
+    .orderBy(F.desc("total_units")).limit(10))

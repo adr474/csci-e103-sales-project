@@ -6,7 +6,7 @@
 # MAGIC %md
 # MAGIC # Favorita Supporting Data
 # MAGIC
-# MAGIC I prepare store details, holidays, oil prices, transaction counts, and future promotions for downstream joins and forecasting. Run all cells to refresh the Bronze and Silver tables in `final_sales_project_group_2.dev_oakley`.
+# MAGIC Prepare store details, holidays, oil prices, transaction counts, and future promotions for downstream joins and forecasting. Run all cells to refresh the Bronze and Silver tables in `final_sales_project_group_2.dev_oakley`.
 
 # COMMAND ----------
 
@@ -18,7 +18,7 @@ dbutils.widgets.text("dev_schema", "final_sales_project_group_2.dev_oakley")
 # MAGIC %md
 # MAGIC ## Define the source schemas
 # MAGIC
-# MAGIC I keep the original CSV values in Bronze and assign explicit types in Silver. Each file has its own key. For example, transactions use date and store, and several holiday events can share a date.
+# MAGIC Keep the original CSV values in Bronze and assign explicit types in Silver. Each file has its own key. For example, transactions use date and store, and several holiday events can share a date.
 
 # COMMAND ----------
 
@@ -110,11 +110,12 @@ def validate(frame, name, key, invalid):
 # MAGIC %md
 # MAGIC ## Check keys and relationships
 # MAGIC
-# MAGIC I check required fields and unique keys before publishing. I preserve missing oil prices as nulls. I verify that transaction and promotion rows refer to known stores and that the unique forecast IDs match the submission template.
+# MAGIC I check required fields and unique keys before publishing. Preserve missing oil prices as nulls. I verify that transaction and promotion rows refer to known stores and that the unique forecast IDs match the submission template.
 
 # COMMAND ----------
 
 tables = {}
+validation_results = []
 for name, (fields, key, bad_values) in datasets.items():
     raw = read_csv(name, fields)
     silver = parse_columns(raw, fields)
@@ -126,6 +127,7 @@ for name, (fields, key, bad_values) in datasets.items():
         if silver.where("dcoilwtico IS NOT NULL").count() != prices_entered:
             raise ValueError("oil.csv contains a non-numeric oil price.")
     tables[name] = (raw, silver, count)
+    validation_results.append((name, count, ", ".join(key), "PASS"))
 
 stores = tables["stores"][1].select("store_nbr")
 for name in ("transactions", "test"):
@@ -146,10 +148,11 @@ if template_count != test_count or template.select("id").join(test.select("id"),
 # MAGIC %md
 # MAGIC ## Publish and reconcile the tables
 # MAGIC
-# MAGIC I write both layers with the source path and ingestion time, then compare each saved table's count with its validated input. The submission template stays in the volume for the forecasting team.
+# MAGIC Write both layers with the source path and ingestion time, then compare each saved table's count with its validated input. The submission template stays in the volume for the forecasting team.
 
 # COMMAND ----------
 
+published_counts = []
 for name, (raw, silver, expected_count) in tables.items():
     for layer, frame in (("bronze", raw), ("silver", silver)):
         table = f"{dev_schema}.favorita_{name}_{layer}"
@@ -158,7 +161,90 @@ for name, (raw, silver, expected_count) in tables.items():
         if count != expected_count:
             raise RuntimeError(f"{table}: expected {expected_count} rows, found {count}.")
         print(f"{table}: {count:,} rows")
+        published_counts.append((name, layer, expected_count, count, "PASS"))
 
 missing_prices = tables["oil"][1].where("dcoilwtico IS NULL").count()
 print(f"Missing oil prices retained: {missing_prices:,}")
 print(f"Forecast IDs matched to sample submission: {test_count:,}")
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Validation and publication scorecard
+# MAGIC
+# MAGIC I show the validated keys, row counts and successful Bronze/Silver reconciliation for all five datasets.
+
+# COMMAND ----------
+
+display(spark.createDataFrame(validation_results, ["dataset", "validated_rows", "business_key", "status"]))
+display(spark.createDataFrame(published_counts, ["dataset", "layer", "expected_rows", "actual_rows", "status"]))
+display(spark.createDataFrame([
+    ("Transaction stores matched", "PASS"),
+    ("Forecast stores matched", "PASS"),
+    ("Submission IDs matched", "PASS"),
+    ("Forecast ID count", str(test_count)),
+    ("Expected full forecast IDs", "28512"),
+    ("Missing oil prices retained", str(missing_prices)),
+], ["check", "result"]))
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Supporting table previews
+# MAGIC
+# MAGIC I inspect a sample of each published Silver dataset.
+
+# COMMAND ----------
+
+for name in datasets:
+    print(f"Silver preview: {name}")
+    display(spark.table(f"{dev_schema}.favorita_{name}_silver").limit(10))
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Store and holiday coverage
+# MAGIC
+# MAGIC Summarize store locations and holiday categories, including transferred events.
+
+# COMMAND ----------
+
+display(tables["stores"][1].groupBy("type").count().orderBy("type"))
+display(tables["stores"][1].groupBy("state").count().orderBy(F.desc("count")))
+display(tables["holidays_events"][1].groupBy("type", "locale", "transferred").count().orderBy("type", "locale", "transferred"))
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Oil and transaction trends
+# MAGIC
+# MAGIC Show oil price coverage and monthly transaction totals. Missing oil prices remain unchanged.
+
+# COMMAND ----------
+
+oil = tables["oil"][1]
+display(oil.agg(F.min("date").alias("first_date"), F.max("date").alias("last_date"),
+    F.count("dcoilwtico").alias("observed_prices"), F.round(F.avg("dcoilwtico"), 2).alias("average_price")))
+display(oil.select("date", "dcoilwtico").orderBy("date"))
+display(tables["transactions"][1].groupBy(F.date_trunc("month", "date").cast("date").alias("month"))
+    .agg(F.sum("transactions").alias("total_transactions")).orderBy("month"))
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Forecast readiness
+# MAGIC
+# MAGIC Report future date coverage and daily promotion volume.
+
+# COMMAND ----------
+
+display(test.agg(F.min("date").alias("first_forecast_date"), F.max("date").alias("last_forecast_date"),
+    F.countDistinct("date").alias("forecast_days"), F.countDistinct("store_nbr").alias("stores"),
+    F.countDistinct("family").alias("families"), F.countDistinct("id").alias("forecast_ids")))
+display(test.groupBy("date").agg(F.count("*").alias("forecast_rows"),
+    F.sum("onpromotion").alias("products_on_promotion")).orderBy("date"))
