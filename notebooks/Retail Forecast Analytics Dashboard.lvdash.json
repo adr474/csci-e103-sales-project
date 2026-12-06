@@ -1,0 +1,1644 @@
+{
+  "datasets": [
+    {
+      "name": "kpis",
+      "displayName": "Forecast KPIs",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_bi_kpis",
+        "dimensions": [
+          {
+            "name": "Refreshed At",
+            "expr": "refreshed_at"
+          }
+        ],
+        "measures": [
+          {
+            "name": "WAPE",
+            "expr": "AVG(wape)"
+          },
+          {
+            "name": "RMSLE",
+            "expr": "AVG(rmsle)"
+          },
+          {
+            "name": "Bias Pct",
+            "expr": "AVG(bias_pct)"
+          },
+          {
+            "name": "Scored Rows",
+            "expr": "AVG(scored_rows)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "forecast_vs_actual",
+      "displayName": "Forecast vs Actual (Daily)",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_bi_forecast_vs_actual_daily",
+        "dimensions": [
+          {
+            "name": "Target Date",
+            "expr": "target_date"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Predicted Total",
+            "expr": "SUM(predicted_total)"
+          },
+          {
+            "name": "Actual Total",
+            "expr": "SUM(actual_total)"
+          },
+          {
+            "name": "WAPE",
+            "expr": "AVG(wape)"
+          },
+          {
+            "name": "Bias Pct",
+            "expr": "AVG(bias_pct)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "accuracy_by_horizon",
+      "displayName": "Accuracy by Horizon",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_bi_accuracy_by_horizon",
+        "dimensions": [
+          {
+            "name": "Horizon Day",
+            "expr": "horizon_day"
+          }
+        ],
+        "measures": [
+          {
+            "name": "RMSLE",
+            "expr": "AVG(rmsle)"
+          },
+          {
+            "name": "WAPE",
+            "expr": "AVG(wape)"
+          },
+          {
+            "name": "Bias Ratio",
+            "expr": "AVG(bias_ratio)"
+          },
+          {
+            "name": "Scored Rows",
+            "expr": "SUM(scored_rows)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "accuracy_trend",
+      "displayName": "Accuracy Trend",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_bi_accuracy_trend",
+        "dimensions": [
+          {
+            "name": "Forecast Date",
+            "expr": "forecast_date"
+          },
+          {
+            "name": "Model Version",
+            "expr": "model_version"
+          }
+        ],
+        "measures": [
+          {
+            "name": "RMSLE",
+            "expr": "AVG(rmsle)"
+          },
+          {
+            "name": "WAPE",
+            "expr": "AVG(wape)"
+          },
+          {
+            "name": "Bias Ratio",
+            "expr": "AVG(bias_ratio)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "family_accuracy",
+      "displayName": "Accuracy by Family",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_bi_family_accuracy",
+        "dimensions": [
+          {
+            "name": "Family",
+            "expr": "family"
+          }
+        ],
+        "measures": [
+          {
+            "name": "WAPE",
+            "expr": "AVG(wape)"
+          },
+          {
+            "name": "Bias Pct",
+            "expr": "AVG(bias_pct)"
+          },
+          {
+            "name": "RMSLE",
+            "expr": "AVG(rmsle)"
+          },
+          {
+            "name": "Total Actual",
+            "expr": "SUM(total_actual)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "sales_trend",
+      "displayName": "Sales Trend",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_bi_sales_trend",
+        "dimensions": [
+          {
+            "name": "Date",
+            "expr": "date"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total Sales",
+            "expr": "SUM(total_sales)"
+          },
+          {
+            "name": "7-Day Average",
+            "expr": "SUM(ma7_sales)"
+          },
+          {
+            "name": "YoY Pct",
+            "expr": "AVG(yoy_pct)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "sales_by_state",
+      "displayName": "Sales by State",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_bi_sales_by_state",
+        "dimensions": [
+          {
+            "name": "State",
+            "expr": "state"
+          },
+          {
+            "name": "Store Type",
+            "expr": "store_type"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total Sales",
+            "expr": "SUM(total_sales)"
+          },
+          {
+            "name": "Share of Sales",
+            "expr": "AVG(share_of_sales)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "calendar_patterns",
+      "displayName": "Calendar Patterns",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_calendar_patterns",
+        "dimensions": [
+          {
+            "name": "Pattern",
+            "expr": "pattern"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Index or Lift",
+            "expr": "AVG(index_or_lift)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "promo_index",
+      "displayName": "Promotional Performance",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_promo_performance_index",
+        "dimensions": [
+          {
+            "name": "Family",
+            "expr": "family"
+          },
+          {
+            "name": "Evidence",
+            "expr": "evidence"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Median Lift",
+            "expr": "AVG(median_lift)"
+          },
+          {
+            "name": "Matched Groups",
+            "expr": "SUM(matched_groups)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "holiday_effects",
+      "displayName": "Holiday Effects",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_holiday_effects",
+        "dimensions": [
+          {
+            "name": "Date",
+            "expr": "date"
+          },
+          {
+            "name": "Holiday Type",
+            "expr": "holiday_type"
+          },
+          {
+            "name": "Description",
+            "expr": "description"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Vs Same Weekday",
+            "expr": "AVG(vs_same_weekday)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "monthly_sales_oil",
+      "displayName": "Monthly Sales and Oil",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_monthly_sales_oil",
+        "dimensions": [
+          {
+            "name": "Date",
+            "expr": "date"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Sales",
+            "expr": "SUM(sales)"
+          },
+          {
+            "name": "Oil Price",
+            "expr": "AVG(oil_price)"
+          },
+          {
+            "name": "Sales MoM Pct",
+            "expr": "AVG(sales_mom_pct)"
+          },
+          {
+            "name": "Oil MoM Pct",
+            "expr": "AVG(oil_mom_pct)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "store_accuracy",
+      "displayName": "Store Accuracy (Secured)",
+      "config": {
+        "version": "1.1",
+        "source": "final_sales_project_group_2.dev_felicia.gold_bi_store_accuracy_secure",
+        "dimensions": [
+          {
+            "name": "Store",
+            "expr": "store"
+          },
+          {
+            "name": "City",
+            "expr": "city"
+          },
+          {
+            "name": "State",
+            "expr": "state"
+          },
+          {
+            "name": "Store Type",
+            "expr": "store_type"
+          }
+        ],
+        "measures": [
+          {
+            "name": "WAPE",
+            "expr": "AVG(wape)"
+          },
+          {
+            "name": "Bias Pct",
+            "expr": "AVG(bias_pct)"
+          },
+          {
+            "name": "Total Actual",
+            "expr": "SUM(total_actual)"
+          }
+        ]
+      }
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "Overview",
+      "layout": [
+        {
+          "widget": {
+            "name": "wape_counter",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "wape_value",
+                      "expression": "MEASURE(`WAPE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "frame": {
+                "title": "WAPE (weighted abs. % error)",
+                "showTitle": true
+              },
+              "encodings": {
+                "value": {
+                  "fieldName": "wape_value",
+                  "displayName": "WAPE",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "rmsle_counter",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "rmsle_value",
+                      "expression": "MEASURE(`RMSLE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "frame": {
+                "title": "RMSLE (Kaggle metric, lower is better)",
+                "showTitle": true
+              },
+              "encodings": {
+                "value": {
+                  "fieldName": "rmsle_value",
+                  "displayName": "RMSLE",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 3
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 0,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "bias_counter",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "bias_value",
+                      "expression": "MEASURE(`Bias Pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "frame": {
+                "title": "Bias % (predicted vs. actual total)",
+                "showTitle": true
+              },
+              "encodings": {
+                "value": {
+                  "fieldName": "bias_value",
+                  "displayName": "Bias %",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "scored_counter",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "kpis",
+                  "fields": [
+                    {
+                      "name": "scored_value",
+                      "expression": "MEASURE(`Scored Rows`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "frame": {
+                "title": "Scored forecasts (model v1, through 2017-08-14)",
+                "showTitle": true
+              },
+              "encodings": {
+                "value": {
+                  "fieldName": "scored_value",
+                  "displayName": "Scored forecasts",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 0,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "forecast_vs_actual_line",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "forecast_vs_actual",
+                  "fields": [
+                    {
+                      "name": "target_date",
+                      "expression": "`Target Date`"
+                    },
+                    {
+                      "name": "predicted",
+                      "expression": "MEASURE(`Predicted Total`)"
+                    },
+                    {
+                      "name": "actual",
+                      "expression": "MEASURE(`Actual Total`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "frame": {
+                "title": "Forecast vs. actual daily units (all stores and families)",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "target_date",
+                  "displayName": "Target date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fields": [
+                    {
+                      "fieldName": "predicted",
+                      "displayName": "Forecast"
+                    },
+                    {
+                      "fieldName": "actual",
+                      "displayName": "Actual"
+                    }
+                  ],
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "mark": {
+                "colors": [
+                  "#2272B4",
+                  "#E07B39"
+                ]
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 8,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "sales_by_state_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "sales_by_state",
+                  "fields": [
+                    {
+                      "name": "state_name",
+                      "expression": "`State`"
+                    },
+                    {
+                      "name": "total_sales",
+                      "expression": "MEASURE(`Total Sales`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "Unit sales by state (thousands)",
+                "showTitle": true
+              },
+              "encodings": {
+                "y": {
+                  "fieldName": "state_name",
+                  "displayName": "State",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "measure-reversed",
+                      "measure": {
+                        "fieldName": "total_sales"
+                      }
+                    }
+                  }
+                },
+                "x": {
+                  "fieldName": "total_sales",
+                  "displayName": "Units (thousands)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "sales_trend_line",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "sales_trend",
+                  "fields": [
+                    {
+                      "name": "date",
+                      "expression": "`Date`"
+                    },
+                    {
+                      "name": "total_sales",
+                      "expression": "MEASURE(`Total Sales`)"
+                    },
+                    {
+                      "name": "ma7",
+                      "expression": "MEASURE(`7-Day Average`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "frame": {
+                "title": "Total daily unit sales",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "date",
+                  "displayName": "Date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fields": [
+                    {
+                      "fieldName": "total_sales",
+                      "displayName": "Daily"
+                    },
+                    {
+                      "fieldName": "ma7",
+                      "displayName": "7-day average"
+                    }
+                  ],
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "mark": {
+                "colors": [
+                  "#8FB8D8",
+                  "#2272B4"
+                ]
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "accuracy",
+      "displayName": "Forecast Accuracy",
+      "layout": [
+        {
+          "widget": {
+            "name": "accuracy_by_horizon_line",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "accuracy_by_horizon",
+                  "fields": [
+                    {
+                      "name": "horizon_day",
+                      "expression": "`Horizon Day`"
+                    },
+                    {
+                      "name": "rmsle",
+                      "expression": "MEASURE(`RMSLE`)"
+                    },
+                    {
+                      "name": "wape",
+                      "expression": "MEASURE(`WAPE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "frame": {
+                "title": "Accuracy by forecast horizon (days ahead)",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "horizon_day",
+                  "displayName": "Days ahead",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "primary": {
+                    "scale": {
+                      "type": "quantitative"
+                    },
+                    "fields": [
+                      {
+                        "fieldName": "rmsle",
+                        "displayName": "RMSLE"
+                      }
+                    ]
+                  },
+                  "secondary": {
+                    "scale": {
+                      "type": "quantitative"
+                    },
+                    "fields": [
+                      {
+                        "fieldName": "wape",
+                        "displayName": "WAPE"
+                      }
+                    ]
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "accuracy_trend_line",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "accuracy_trend",
+                  "fields": [
+                    {
+                      "name": "forecast_date",
+                      "expression": "`Forecast Date`"
+                    },
+                    {
+                      "name": "rmsle",
+                      "expression": "MEASURE(`RMSLE`)"
+                    },
+                    {
+                      "name": "wape",
+                      "expression": "MEASURE(`WAPE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "frame": {
+                "title": "Model accuracy over forecast dates",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "forecast_date",
+                  "displayName": "Forecast date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "primary": {
+                    "scale": {
+                      "type": "quantitative"
+                    },
+                    "fields": [
+                      {
+                        "fieldName": "rmsle",
+                        "displayName": "RMSLE"
+                      }
+                    ]
+                  },
+                  "secondary": {
+                    "scale": {
+                      "type": "quantitative"
+                    },
+                    "fields": [
+                      {
+                        "fieldName": "wape",
+                        "displayName": "WAPE"
+                      }
+                    ]
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "family_wape_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "family_accuracy",
+                  "fields": [
+                    {
+                      "name": "family",
+                      "expression": "`Family`"
+                    },
+                    {
+                      "name": "wape",
+                      "expression": "MEASURE(`WAPE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "WAPE % by product family (lower is better)",
+                "showTitle": true
+              },
+              "encodings": {
+                "y": {
+                  "fieldName": "family",
+                  "displayName": "Family",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "type": "number-of-categories",
+                      "number": 15
+                    },
+                    "sort": {
+                      "by": "measure-reversed",
+                      "measure": {
+                        "fieldName": "wape"
+                      }
+                    }
+                  }
+                },
+                "x": {
+                  "fieldName": "wape",
+                  "displayName": "WAPE",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 6,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "family_bias_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "family_accuracy",
+                  "fields": [
+                    {
+                      "name": "family",
+                      "expression": "`Family`"
+                    },
+                    {
+                      "name": "bias",
+                      "expression": "MEASURE(`Bias Pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "Bias % by family (negative = under-forecast)",
+                "showTitle": true
+              },
+              "encodings": {
+                "y": {
+                  "fieldName": "family",
+                  "displayName": "Family",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "type": "number-of-categories",
+                      "number": 15
+                    },
+                    "sort": {
+                      "by": "measure",
+                      "measure": {
+                        "fieldName": "bias"
+                      }
+                    }
+                  }
+                },
+                "x": {
+                  "fieldName": "bias",
+                  "displayName": "Bias %",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 6,
+            "width": 6,
+            "height": 8
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "drivers",
+      "displayName": "Demand Drivers",
+      "layout": [
+        {
+          "widget": {
+            "name": "calendar_patterns_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "calendar_patterns",
+                  "fields": [
+                    {
+                      "name": "pattern",
+                      "expression": "`Pattern`"
+                    },
+                    {
+                      "name": "index_or_lift",
+                      "expression": "MEASURE(`Index or Lift`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "Calendar patterns: weekday index and payday lift",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "pattern",
+                  "displayName": "Pattern",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "index_or_lift",
+                  "displayName": "Index or lift",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "holiday_effects_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "holiday_effects",
+                  "fields": [
+                    {
+                      "name": "date",
+                      "expression": "`Date`"
+                    },
+                    {
+                      "name": "vs_same_weekday",
+                      "expression": "MEASURE(`Vs Same Weekday`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "National holidays: sales vs. same weekday in surrounding weeks",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "date",
+                  "displayName": "Holiday date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "vs_same_weekday",
+                  "displayName": "vs. same weekday",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "promo_index_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "promo_index",
+                  "fields": [
+                    {
+                      "name": "family",
+                      "expression": "`Family`"
+                    },
+                    {
+                      "name": "median_lift",
+                      "expression": "MEASURE(`Median Lift`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "Promotional lift by family (promo vs. no-promo days, same store and month)",
+                "showTitle": true
+              },
+              "encodings": {
+                "y": {
+                  "fieldName": "family",
+                  "displayName": "Family",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "type": "number-of-categories",
+                      "number": 15
+                    },
+                    "sort": {
+                      "by": "measure-reversed",
+                      "measure": {
+                        "fieldName": "median_lift"
+                      }
+                    }
+                  }
+                },
+                "x": {
+                  "fieldName": "median_lift",
+                  "displayName": "Median lift",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 6,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "monthly_sales_oil_line",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "monthly_sales_oil",
+                  "fields": [
+                    {
+                      "name": "date",
+                      "expression": "`Date`"
+                    },
+                    {
+                      "name": "sales",
+                      "expression": "MEASURE(`Sales`)"
+                    },
+                    {
+                      "name": "oil_price",
+                      "expression": "MEASURE(`Oil Price`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "frame": {
+                "title": "Monthly sales vs. oil price",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "date",
+                  "displayName": "Month",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "primary": {
+                    "scale": {
+                      "type": "quantitative"
+                    },
+                    "fields": [
+                      {
+                        "fieldName": "sales",
+                        "displayName": "Units (millions)"
+                      }
+                    ]
+                  },
+                  "secondary": {
+                    "scale": {
+                      "type": "quantitative"
+                    },
+                    "fields": [
+                      {
+                        "fieldName": "oil_price",
+                        "displayName": "Oil price (USD)"
+                      }
+                    ]
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 6,
+            "width": 6,
+            "height": 8
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "stores",
+      "displayName": "Store Accuracy (Secured)",
+      "layout": [
+        {
+          "widget": {
+            "name": "store_accuracy_table",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "store_accuracy",
+                  "fields": [
+                    {
+                      "name": "store",
+                      "expression": "`Store`"
+                    },
+                    {
+                      "name": "city",
+                      "expression": "`City`"
+                    },
+                    {
+                      "name": "state",
+                      "expression": "`State`"
+                    },
+                    {
+                      "name": "store_type",
+                      "expression": "`Store Type`"
+                    },
+                    {
+                      "name": "wape",
+                      "expression": "MEASURE(`WAPE`)"
+                    },
+                    {
+                      "name": "bias",
+                      "expression": "MEASURE(`Bias Pct`)"
+                    },
+                    {
+                      "name": "total_actual",
+                      "expression": "MEASURE(`Total Actual`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "frame": {
+                "title": "Store-level forecast accuracy (store and city masked for non-analysts)",
+                "showTitle": true
+              },
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "store",
+                    "displayName": "Store"
+                  },
+                  {
+                    "fieldName": "city",
+                    "displayName": "City"
+                  },
+                  {
+                    "fieldName": "state",
+                    "displayName": "State"
+                  },
+                  {
+                    "fieldName": "store_type",
+                    "displayName": "Store type"
+                  },
+                  {
+                    "fieldName": "wape",
+                    "displayName": "WAPE"
+                  },
+                  {
+                    "fieldName": "bias",
+                    "displayName": "Bias %"
+                  },
+                  {
+                    "fieldName": "total_actual",
+                    "displayName": "Total actual units"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main"
+              },
+              "rowsPerPage": 25,
+              "displayRowNumbers": false
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 7,
+            "height": 12
+          }
+        },
+        {
+          "widget": {
+            "name": "wape_by_state_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "store_accuracy",
+                  "fields": [
+                    {
+                      "name": "state",
+                      "expression": "`State`"
+                    },
+                    {
+                      "name": "wape",
+                      "expression": "MEASURE(`WAPE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "WAPE % by state (visible to all granted users)",
+                "showTitle": true
+              },
+              "encodings": {
+                "y": {
+                  "fieldName": "state",
+                  "displayName": "State",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "measure-reversed",
+                      "measure": {
+                        "fieldName": "wape"
+                      }
+                    }
+                  }
+                },
+                "x": {
+                  "fieldName": "wape",
+                  "displayName": "WAPE",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 7,
+            "y": 0,
+            "width": 5,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "hardest_stores_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "store_accuracy",
+                  "fields": [
+                    {
+                      "name": "store",
+                      "expression": "`Store`"
+                    },
+                    {
+                      "name": "wape",
+                      "expression": "MEASURE(`WAPE`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "Hardest stores to forecast (WAPE %) - names unmasked for analysts only",
+                "showTitle": true
+              },
+              "encodings": {
+                "y": {
+                  "fieldName": "store",
+                  "displayName": "Store",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "type": "number-of-categories",
+                      "number": 15
+                    },
+                    "sort": {
+                      "by": "measure-reversed",
+                      "measure": {
+                        "fieldName": "wape"
+                      }
+                    }
+                  }
+                },
+                "x": {
+                  "fieldName": "wape",
+                  "displayName": "WAPE",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 7,
+            "y": 6,
+            "width": 5,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ]
+}
