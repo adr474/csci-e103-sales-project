@@ -32,7 +32,7 @@ dbutils.widgets.text("silver_schema", "silver", "Silver / Input Schema")
 dbutils.widgets.text("gold_schema", "gold", "Gold / Output Schema")
 dbutils.widgets.text("raw_path", "/Volumes/final_sales_project_group_2/silver/raw", "Folder with Kaggle CSVs")
 dbutils.widgets.text("fallback_schema", "dev_felicia", "Fallback schema if raw CSVs live there")
-dbutils.widgets.dropdown("ingest_raw_csvs", "true", ["true", "false"], "Populate raw_* tables into silver_schema")
+dbutils.widgets.dropdown("ingest_raw_csvs", "false", ["true", "false"], "Populate raw_* tables into silver_schema")
 dbutils.widgets.text("experiment", "", "MLflow experiment path (blank = /Users/<you>/csci_e103_sales_forecasting)")
 
 CATALOG = dbutils.widgets.get("catalog")
