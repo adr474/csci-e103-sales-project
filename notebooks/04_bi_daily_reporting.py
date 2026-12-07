@@ -176,7 +176,7 @@ FROM d LEFT JOIN d p ON p.date = date_sub(d.date, 364)
 run(f"""
 CREATE OR REPLACE TABLE {TB('gold_bi_sales_by_state')} AS
 WITH recent AS (
-  SELECT a.*, s.state, s.type AS store_type
+  SELECT a.sales, s.state, s.type AS store_type
   FROM {TS(SOURCE)} a JOIN {TS('raw_stores')} s ON s.store_nbr = a.store_nbr
   WHERE a.sales IS NOT NULL
     AND CAST(a.date AS DATE) > date_sub((SELECT MAX(CAST(date AS DATE)) FROM {TS(SOURCE)} WHERE sales IS NOT NULL), 90)
