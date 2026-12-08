@@ -1,0 +1,21 @@
+resources:
+  jobs:
+    daily_end_to_end:
+      name: daily_end_to_end
+      tasks:
+        - task_key: engineering
+          run_job_task:
+            job_id: 774897823849881
+        - task_key: science_scoring
+          depends_on:
+            - task_key: engineering
+          run_job_task:
+            job_id: 448198906578349
+        - task_key: bi_refresh
+          depends_on:
+            - task_key: science_scoring
+          run_job_task:
+            job_id: 844187650914779
+      queue:
+        enabled: true
+      parent_path: /Workspace/Users/adr474@g.harvard.edu
