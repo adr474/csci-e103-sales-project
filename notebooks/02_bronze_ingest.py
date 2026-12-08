@@ -1,9 +1,13 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 02 - Bronze: raw files to Delta
 # MAGIC This step takes the raw CSV files and loads them into bronze tables as strings, preserving the raw values.
 # MAGIC We use a streaming approach that's safe to run daily, as it checkpoints which files have been processed.
-# MAGIC Anything that doesn't fit the expected schema gets parked in a quarantine table rather than failing the job.
+# MAGIC Unexpected data is retained in Bronze as rescued data. Silver fact validation sends rejected records to quarantine.
 
 # COMMAND ----------
 
@@ -36,24 +40,34 @@ def bronze_stream(table, ddl):
 
 # COMMAND ----------
 
-with tracked("bronze_ingest"):
-    before = {t: row_count(f"bronze_{t}") for t in BRONZE_SOURCES}
-    # Start one append stream per source. Each has its own checkpoint, which records the files already. 
-    queries = {
-        t: (bronze_stream(t, ddl).writeStream
-            .option("checkpointLocation", f"{CHECKPOINTS}/bronze_{t}")
-            # TRIGGER (availableNow) processes only new files and then stops.
-            .trigger(**TRIGGER)
-            .toTable(f"bronze_{t}"))
-        for t, ddl in BRONZE_SOURCES.items()
-    }
-    for q in queries.values():
-        q.awaitTermination()
+def bronze_stats(t):
+    name = f"bronze_{t}"
+    if not spark.catalog.tableExists(name):
+        return (0, 0, 0)
+    r = spark.table(name).agg(F.count("*").alias("rows"),
+        F.countDistinct("_source_file").alias("files"), F.count("_rescued_data").alias("rescued")).first()
+    return (r["rows"], r["files"], r["rescued"])
 
-    for t in BRONZE_SOURCES:
-        new_rows = row_count(f"bronze_{t}") - before[t]
-        log_run(f"bronze_{t}", "SUCCESS", rows_in=new_rows, rows_out=new_rows)
-        print(f"bronze_{t}: +{new_rows} rows")
+
+with tracked("bronze_ingest"):
+    before = {t: bronze_stats(t) for t in BRONZE_SOURCES}
+    # One stream per source, sequential execution makes failures attributable to a dataset.
+    for t, ddl in BRONZE_SOURCES.items():
+        source_started = datetime.datetime.now()
+        print(f"Ingesting {LANDING}/{t}")
+        q = (bronze_stream(t, ddl).writeStream
+             .option("checkpointLocation", f"{CHECKPOINTS}/bronze_{t}")
+             .trigger(**TRIGGER)
+             .toTable(f"{CATALOG}.{SCHEMA}.bronze_{t}"))
+        q.awaitTermination()
+        after = bronze_stats(t)
+        new_rows, new_files, rescued = [a - b for a, b in zip(after, before[t])]
+        log_run(f"bronze_{t}", "SUCCESS", rows_in=new_rows, rows_out=new_rows,
+                detail=f"nonempty_files={new_files} rescued={rescued}", started=source_started)
+        print(f"bronze_{t}: +{new_rows} rows, {new_files} new files, {rescued} rescued")
+        audit = [(RUN_ID, t, new_files, new_rows, rescued,
+                  (datetime.datetime.now() - source_started).total_seconds(), datetime.datetime.now())]
+        spark.createDataFrame(audit, "run_id string, source_table string, files_processed long, rows_ingested long, rescued_rows long, duration_seconds double, recorded_ts timestamp").write.mode("append").saveAsTable("ops_ingestion_audit")
 
 # COMMAND ----------
 

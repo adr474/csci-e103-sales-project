@@ -1,8 +1,14 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 00 - Config and shared helpers
 # MAGIC This file is imported by every notebook with `%run ./00_config`. It holds paths, the trigger setting, the run-log and
 # MAGIC watermark tables, and the generic helpers (`ensure_table`, `upsert`, `quarantine`, `tracked`).
+# MAGIC The project uses fixed paths. For isolated testing, change only SCHEMA below to a fresh dev_oakley_test name. Restore favorita before merging.
+# MAGIC Running this notebook initializes the environment automatically, as in the original pipeline.
 
 # COMMAND ----------
 
@@ -12,37 +18,42 @@ from contextlib import contextmanager
 from pyspark.sql import functions as F, Window
 
 CATALOG, SCHEMA, VOLUME = "final_sales_project_group_2", "favorita", "lakehouse"
-
-BASE = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}"
-KAGGLE_DIR = f"{BASE}/kaggle"          # unzipped Kaggle CSVs here
-LANDING = f"{BASE}/landing"            # simulated daily drops land here (one folder per table per day)
-CHECKPOINTS = f"{BASE}/_checkpoints"   # streaming checkpoints (this is what makes reruns idempotent)
-
-# Not sure what to do about California vs non-California split on Ecuador data? Talk to Analyst, for now set a Primary state to allow for potential grouping.
-
+# Primary state grouping retained from the original pipeline.
 PRIMARY_STATE = "Pichincha"
-
-# availableNow is the modern replacement for trigger(once=True): "process everything new, then stop" behaviour, but it can split the backlog into several micro-batches and it also runs on serverless.
 TRIGGER = {"availableNow": True}
 
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
-spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOG}.{SCHEMA}.{VOLUME}")
-spark.sql(f"USE {CATALOG}.{SCHEMA}")
-
+# Shared CSV files are read-only; only outputs and checkpoints follow SCHEMA.
+BASE = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}"
+KAGGLE_DIR = f"/Volumes/{CATALOG}/favorita/{VOLUME}/kaggle"
+LANDING = f"{BASE}/landing"
+CHECKPOINTS = f"{BASE}/_checkpoints"
+SILVER_TRIGGER = {"once": True}  # Assignment: bounded Delta-to-Delta streaming.
+# Preserve the original run_id widget. An old target_schema parameter must not silently route a test into the shared schema.
+legacy_target = dbutils.widgets.getAll().get("target_schema", "").strip()
+if legacy_target and legacy_target != SCHEMA:
+    raise ValueError(f"Old target_schema={legacy_target!r} does not match SCHEMA={SCHEMA!r}. Remove the old widget/job parameter or change SCHEMA in 00_config.")
 dbutils.widgets.text("run_id", "")
 RUN_ID = dbutils.widgets.get("run_id") or str(uuid.uuid4())
+spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
+spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOG}.{SCHEMA}.{VOLUME}")
+spark.sql(f"USE CATALOG {CATALOG}")
+spark.sql(f"USE SCHEMA {SCHEMA}")
+print(f"Target: {CATALOG}.{SCHEMA} | run_id={RUN_ID}")
 
 # COMMAND ----------
 
 # Operational tables: a run log (observability) and per-source watermarks (incremental gold)
 spark.sql("""CREATE TABLE IF NOT EXISTS ops_run_log (
     run_id STRING, step STRING, status STRING, rows_in BIGINT, rows_out BIGINT,
-    detail STRING, started_ts TIMESTAMP, finished_ts TIMESTAMP)""")
+    detail STRING, started_ts TIMESTAMP, finished_ts TIMESTAMP) USING DELTA""")
 spark.sql("""CREATE TABLE IF NOT EXISTS ops_watermarks (
-    source_table STRING, last_version BIGINT, updated_ts TIMESTAMP)""")
+    source_table STRING, last_version BIGINT, updated_ts TIMESTAMP) USING DELTA""")
 # Rows that fail validation are stored here as JSON instead of failing the pipeline.
 spark.sql("""CREATE TABLE IF NOT EXISTS quarantine_rows (
-    source_table STRING, reason STRING, payload STRING, ingest_ts TIMESTAMP, quarantined_ts TIMESTAMP)""")
+    source_table STRING, reason STRING, payload STRING, ingest_ts TIMESTAMP, quarantined_ts TIMESTAMP) USING DELTA""")
+spark.sql("""CREATE TABLE IF NOT EXISTS ops_ingestion_audit (
+    run_id STRING, source_table STRING, files_processed BIGINT, rows_ingested BIGINT,
+    rescued_rows BIGINT, duration_seconds DOUBLE, recorded_ts TIMESTAMP) USING DELTA""")
 
 
 def row_count(name):
@@ -57,7 +68,7 @@ def log_run(step, status, rows_in=None, rows_out=None, detail="", started=None):
         [(RUN_ID, step, status, rows_in, rows_out, detail, started or now, now)],
         "run_id string, step string, status string, rows_in long, rows_out long, detail string, "
         "started_ts timestamp, finished_ts timestamp")
-     .write.mode("append").saveAsTable("ops_run_log"))
+     .write.mode("append").saveAsTable(f"{CATALOG}.{SCHEMA}.ops_run_log"))
 
 
 @contextmanager
@@ -113,23 +124,29 @@ def upsert(target, source_df, keys, hash_col="_row_hash"):
     sess = source_df.sparkSession
     view = f"_src_{target}"
     source_df.createOrReplaceTempView(view)
-    on = " AND ".join(f"t.{k} = s.{k}" for k in keys)
-    sess.sql(f"""MERGE INTO {target} t USING {view} s ON {on}
-        WHEN MATCHED AND t.{hash_col} <> s.{hash_col} THEN UPDATE SET *
+    on = " AND ".join(f"t.{k} <=> s.{k}" for k in keys)
+    qualified = f"{CATALOG}.{SCHEMA}.{target}"
+    sess.sql(f"""MERGE INTO {qualified} t USING {view} s ON {on}
+        WHEN MATCHED AND NOT (t.{hash_col} <=> s.{hash_col}) THEN UPDATE SET *
         WHEN NOT MATCHED THEN INSERT *""")
-    return sess.sql(f"DESCRIBE HISTORY {target} LIMIT 1").collect()[0]["operationMetrics"]
+    return sess.sql(f"DESCRIBE HISTORY {qualified} LIMIT 1").collect()[0]["operationMetrics"]
 
 
-def quarantine(bad_df, source_table, reason, raw_cols):
+def quarantine(bad_df, source_table, reason, raw_cols, reason_col=None):
     """Park rows that fail validation instead of failing the whole pipeline."""
     if bad_df.isEmpty():
         return
-    (bad_df.select(
+    sess = bad_df.sparkSession
+    rejected = (bad_df.select(
         F.lit(source_table).alias("source_table"),
-        F.lit(reason).alias("reason"),
+        (F.col(reason_col) if reason_col else F.lit(reason)).alias("reason"),
         F.to_json(F.struct(*raw_cols, "_source_file")).alias("payload"),
         F.col("_ingest_ts").alias("ingest_ts"),
         F.current_timestamp().alias("quarantined_ts"))
-     .write.mode("append").saveAsTable("quarantine_rows"))
-
-print(f"Config loaded. Schema={CATALOG}.{SCHEMA}  run_id={RUN_ID}")
+        .dropDuplicates(["source_table", "reason", "payload", "ingest_ts"]))
+    rejected.createOrReplaceTempView("_quarantine_batch")
+    sess.sql(f"""MERGE INTO {CATALOG}.{SCHEMA}.quarantine_rows t
+        USING _quarantine_batch s
+        ON t.source_table = s.source_table AND t.reason = s.reason
+        AND t.payload <=> s.payload AND t.ingest_ts <=> s.ingest_ts
+        WHEN NOT MATCHED THEN INSERT *""")
