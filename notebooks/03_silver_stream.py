@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 03 - Silver: clean, conform, join, stream Delta to Delta
 # MAGIC In this step, we process the bronze data into silver tables by:
@@ -20,7 +24,7 @@
 
 def latest_per_key(df, keys):
     # Keep one row per key: the one from the most recently modified file (ties broken by latest ingest time).
-    w = Window.partitionBy(*keys).orderBy(F.col("_file_mod_ts").desc(), F.col("_ingest_ts").desc())
+    w = Window.partitionBy(*keys).orderBy(F.col("_file_mod_ts").desc(), F.col("_ingest_ts").desc(), F.col("_source_file").desc())
     return df.withColumn("_rn", F.row_number().over(w)).filter("_rn = 1").drop("_rn")
 
 # COMMAND ----------
@@ -28,12 +32,12 @@ def latest_per_key(df, keys):
 with tracked("silver_dimensions"):
     # stores
     stores = (latest_per_key(spark.table("bronze_stores"), ["store_nbr"])
-              .select(F.col("store_nbr").cast("int").alias("store_nbr"),
+              .select(F.expr("try_cast(store_nbr AS INT)").alias("store_nbr"),
                       F.trim("city").alias("city"),
                       F.trim("state").alias("state"),
                       F.col("type").alias("store_type"),
-                      F.col("cluster").cast("int").alias("cluster"))
-              .filter("store_nbr IS NOT NULL")
+                      F.expr("try_cast(cluster AS INT)").alias("cluster"))
+              .filter("store_nbr IS NOT NULL AND store_nbr > 0")
               .withColumn("region_group",
                           F.when(F.col("state") == PRIMARY_STATE, F.lit(PRIMARY_STATE.upper()))
                            .otherwise(F.lit(f"NON_{PRIMARY_STATE.upper()}"))))
@@ -41,9 +45,11 @@ with tracked("silver_dimensions"):
 
     # oil: continuous calendar + forward fill (back fill only for leading gaps)
     oil_raw = (latest_per_key(spark.table("bronze_oil"), ["date"])
-               .select(F.to_date("date").alias("date"), F.col("dcoilwtico").cast("double").alias("oil_price_raw"))
+               .select(F.expr("try_cast(date AS DATE)").alias("date"), F.expr("try_cast(dcoilwtico AS DOUBLE)").alias("oil_price_raw"))
                .filter("date IS NOT NULL"))
     b = oil_raw.agg(F.min("date").alias("lo"), F.max("date").alias("hi")).first()
+    if b["lo"] is None or b["hi"] is None:
+        raise ValueError("No valid oil dates in Bronze; check the landing date range and oil.csv")
     calendar = spark.sql(f"SELECT explode(sequence(DATE'{b['lo']}', DATE'{b['hi']}', INTERVAL 1 DAY)) AS date")
     w_ff = Window.orderBy("date").rowsBetween(Window.unboundedPreceding, 0)
     w_bf = Window.orderBy("date").rowsBetween(0, Window.unboundedFollowing)
@@ -55,10 +61,11 @@ with tracked("silver_dimensions"):
     oil.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("silver_oil")
 
     # holidays, then scoped to stores
-    hol = (spark.table("bronze_holidays_events")
-           .select(F.to_date("date").alias("date"),
+    hol = (latest_per_key(spark.table("bronze_holidays_events"), ["date", "type", "locale", "locale_name", "description"])
+           .select(F.expr("try_cast(date AS DATE)").alias("date"),
                    F.col("type").alias("holiday_type"), "locale", "locale_name", "description",
                    (F.lower(F.trim("transferred")) == "true").alias("transferred"))
+           .filter("date IS NOT NULL")
            .dropDuplicates(["date", "holiday_type", "locale", "locale_name", "description"])
            .withColumn("is_day_off", F.col("holiday_type").isin("Holiday", "Transfer", "Additional", "Bridge")
                                      & ~F.col("transferred"))
@@ -81,15 +88,15 @@ with tracked("silver_dimensions"):
     holiday_store_day = (scoped.groupBy("date", "store_nbr").agg(
         F.max(F.col("is_holiday").cast("int")).cast("boolean").alias("is_holiday"),
         F.max(F.col("is_event").cast("int")).cast("boolean").alias("is_event"),
-        F.max_by("locale", "scope_rank").alias("holiday_scope"),
-        F.max_by("description", "scope_rank").alias("holiday_desc")))
+        F.max_by("locale", F.struct("scope_rank", "locale", "description")).alias("holiday_scope"),
+        F.max_by("description", F.struct("scope_rank", "locale", "description")).alias("holiday_desc")))
     holiday_store_day.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("silver_holiday_store_day")
 
     # test keys (static, needed later by the model scoring step)
     (spark.table("bronze_test")
-     .select(F.col("id").cast("long").alias("id"), F.to_date("date").alias("date"),
-             F.col("store_nbr").cast("int").alias("store_nbr"), "family",
-             F.col("onpromotion").cast("int").alias("onpromotion"))
+     .select(F.expr("try_cast(id AS BIGINT)").alias("id"), F.expr("try_cast(date AS DATE)").alias("date"),
+              F.expr("try_cast(store_nbr AS INT)").alias("store_nbr"), "family",
+              F.expr("try_cast(onpromotion AS INT)").alias("onpromotion"))
      .dropDuplicates(["date", "store_nbr", "family"])
      .write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("silver_test"))
 
@@ -134,18 +141,26 @@ def process_sales(batch_df, batch_id):
     # foreachBatch handler for bronze_train to silver_sales. Runs once per streaming micro-batch.
     sess = batch_df.sparkSession
     typed = (batch_df
-             .withColumn("d", F.to_date("date"))
-             .withColumn("n", F.col("store_nbr").cast("int"))
-             .withColumn("s", F.col("sales").cast("double"))
-             .withColumn("p", F.col("onpromotion").cast("int")))
-    is_bad = (F.col("d").isNull() | F.col("n").isNull() | F.col("family").isNull() | F.col("s").isNull()
-              | F.coalesce(F.col("s") < 0, F.lit(False)) | F.coalesce(F.col("p") < 0, F.lit(False))
-              | F.col("_rescued_data").isNotNull())
-    quarantine(typed.filter(is_bad), "bronze_train",
-               "null key / unparseable / negative value / rescued data", RAW_SALES)
+             .withColumn("d", F.expr("try_cast(date AS DATE)"))
+             .withColumn("n", F.expr("try_cast(store_nbr AS INT)"))
+             .withColumn("s", F.expr("try_cast(sales AS DOUBLE)"))
+             .withColumn("p", F.expr("try_cast(onpromotion AS INT)")))
+    bad_key = (F.col("d").isNull() | F.col("n").isNull() | (F.col("n") <= 0)
+               | F.col("family").isNull() | (F.trim("family") == ""))
+    bad_sales = (F.col("s").isNull() | F.isnan("s") | (F.col("s") < 0) | (F.col("s") == float("inf")))
+    bad_promo = (F.coalesce(F.col("p") < 0, F.lit(False)) |
+                 (F.col("onpromotion").isNotNull() & (F.trim("onpromotion") != "") & F.col("p").isNull()))
+    reasons = [(F.col("_rescued_data").isNotNull(), "rescued schema data"),
+               (bad_key, "invalid business key"), (bad_sales, "invalid sales"), (bad_promo, "invalid promotion")]
+    reason = F.when(reasons[0][0], reasons[0][1])
+    for condition, label in reasons[1:]:
+        reason = reason.when(condition, label)
+    typed = typed.withColumn("_reject_reason", reason)
+    is_bad = F.col("_reject_reason").isNotNull()
+    quarantine(typed.filter(is_bad), "bronze_train", "invalid record", RAW_SALES, reason_col="_reject_reason")
 
-    stores = sess.table("silver_stores").select("store_nbr", "city", "state", "store_type", "region_group")
-    newest = Window.partitionBy("d", "n", "family").orderBy(F.col("_file_mod_ts").desc(), F.col("_ingest_ts").desc())
+    stores = sess.table(f"{CATALOG}.{SCHEMA}.silver_stores").select("store_nbr", "city", "state", "store_type", "region_group")
+    newest = Window.partitionBy("d", "n", "family").orderBy(F.col("_file_mod_ts").desc(), F.col("_ingest_ts").desc(), F.col("_source_file").desc())
     src = (typed.filter(~is_bad)
            .withColumn("_rn", F.row_number().over(newest)).filter("_rn = 1")
            .select(F.col("d").alias("date"), F.col("n").alias("store_nbr"), "family",
@@ -165,14 +180,14 @@ RAW_TXN = ["date", "store_nbr", "transactions", "_rescued_data"]
 def process_transactions(batch_df, batch_id):
     # foreachBatch handler for bronze_transactions -> silver_transactions.
     typed = (batch_df
-             .withColumn("d", F.to_date("date"))
-             .withColumn("n", F.col("store_nbr").cast("int"))
-             .withColumn("t", F.col("transactions").cast("int")))
-    is_bad = (F.col("d").isNull() | F.col("n").isNull() | F.col("t").isNull()
+             .withColumn("d", F.expr("try_cast(date AS DATE)"))
+             .withColumn("n", F.expr("try_cast(store_nbr AS INT)"))
+             .withColumn("t", F.expr("try_cast(transactions AS INT)")))
+    is_bad = (F.col("d").isNull() | F.col("n").isNull() | (F.col("n") <= 0) | F.col("t").isNull()
               | F.coalesce(F.col("t") < 0, F.lit(False)) | F.col("_rescued_data").isNotNull())
     quarantine(typed.filter(is_bad), "bronze_transactions", "null key / unparseable / negative value", RAW_TXN)
 
-    newest = Window.partitionBy("d", "n").orderBy(F.col("_file_mod_ts").desc(), F.col("_ingest_ts").desc())
+    newest = Window.partitionBy("d", "n").orderBy(F.col("_file_mod_ts").desc(), F.col("_ingest_ts").desc(), F.col("_source_file").desc())
     src = (typed.filter(~is_bad)
            .withColumn("_rn", F.row_number().over(newest)).filter("_rn = 1")
            .select(F.col("d").alias("date"), F.col("n").alias("store_nbr"),
@@ -185,12 +200,13 @@ def process_transactions(batch_df, batch_id):
 
 def run_stream(source, processor, name):
     # Incrementally stream a bronze Delta table through a foreachBatch processor and wait for it to finish.
-    q = (spark.readStream.option("maxFilesPerTrigger", 100).table(source)
+    q = (spark.readStream.table(f"{CATALOG}.{SCHEMA}.{source}")
          .writeStream.foreachBatch(processor)
          .option("checkpointLocation", f"{CHECKPOINTS}/{name}")
-         .trigger(**TRIGGER)
+         .trigger(**SILVER_TRIGGER)
          .start())
     q.awaitTermination()
+    print(f"{name}: completed with trigger {SILVER_TRIGGER}")
 
 # COMMAND ----------
 
